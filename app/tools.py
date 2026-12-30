@@ -62,8 +62,8 @@ TOOLS = {"order_lookup": OrderLookup, "eligibility_engine": EligibilityEngine, "
 
 
 def api_schemas() -> list[dict]:
-    return [{"name": name, "description": " ".join(model.__doc__.split()), "strict": True,
-             "input_schema": model.model_json_schema()} for name, model in TOOLS.items()]
+    return [{"type": "function", "function": {"name": name, "description": " ".join(model.__doc__.split()), "strict": True,
+                                              "parameters": model.model_json_schema()}} for name, model in TOOLS.items()]
 
 
 # Only a warning label for the user. Safety does not depend on it: see the module docstring.

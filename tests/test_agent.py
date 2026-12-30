@@ -1,24 +1,22 @@
-"""The Claude loop, driven by a scripted fake client so no API key is needed."""
+"""The AI loop, driven by a scripted fake client so no API key is needed."""
+import json
 from types import SimpleNamespace
 
 import pytest
+from openai.types.chat import ChatCompletion
 
 from app import agent, config, db, grounding
 from app.kb import get_kb
 from app.tools import Toolbox, api_schemas
 
 
-class Block(dict):
-    def to_dict(self):
-        return dict(self)
-
-
 def say(text):
-    return "end_turn", [Block(type="text", text=text)]
+    return "stop", {"role": "assistant", "content": text}
 
 
-def use(name, **args):
-    return "tool_use", [Block(type="tool_use", id=f"tu_{name}", name=name, input=args)]
+def use(name, raw=None, **args):
+    call = {"id": f"call_{name}", "type": "function", "function": {"name": name, "arguments": raw or json.dumps(args)}}
+    return "tool_calls", {"role": "assistant", "content": None, "tool_calls": [call]}
 
 
 @pytest.fixture
@@ -30,10 +28,12 @@ def script(monkeypatch):
 
         def create(**request):
             sent.append([dict(m) for m in request["messages"]])
-            stop, content = queue.pop(0) if len(queue) > 1 else queue[0]
-            usage = SimpleNamespace(input_tokens=100, output_tokens=10, cache_creation_input_tokens=0, cache_read_input_tokens=0)
-            return SimpleNamespace(stop_reason=stop, content=content, usage=usage)
-        monkeypatch.setattr(agent, "_client", SimpleNamespace(messages=SimpleNamespace(create=create)))
+            finish, message = queue.pop(0) if len(queue) > 1 else queue[0]
+            return ChatCompletion.model_validate({
+                "id": "x", "object": "chat.completion", "created": 0, "model": "test-model",
+                "choices": [{"index": 0, "finish_reason": finish, "message": message}],
+                "usage": {"prompt_tokens": 100, "completion_tokens": 10, "total_tokens": 110}})
+        monkeypatch.setattr(agent, "_client", SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create))))
         return sent
     return install
 
@@ -42,8 +42,21 @@ def test_normal_refund_turn(conn, script):
     script(use("order_lookup", order_id="ORD-1001"), use("refund_executor", order_id="ORD-1001", reason="changed_mind"),
            say("The refund is ₹4,499.10 [ORD-1001] after a 10% fee [ADD §1]. Please approve it."))
     turn = agent.run_turn(conn, "refund ORD-1001", use_llm=True)
-    assert turn["mode"] == "claude" and turn["proposal"]["amount"] == "₹4,499.10"
+    assert turn["mode"] == "ai" and turn["proposal"]["amount"] == "₹4,499.10"
     assert turn["usage"]["llm_calls"] == 3 and turn["usage"]["usd"] > 0
+
+
+def test_real_key_is_not_loaded_in_tests():
+    assert config.API_KEY == "" and config.MODEL == "test-model"
+
+
+def test_key_and_model_come_from_our_settings(monkeypatch):
+    monkeypatch.setattr(config, "API_KEY", "key-from-env")
+    monkeypatch.setattr(agent, "_client", None)
+    assert agent.client().api_key == "key-from-env" and str(agent.client().base_url).startswith(config.BASE_URL)
+    assert config.llm_configured()
+    monkeypatch.setattr(config, "MODEL", "")
+    assert not config.llm_configured()
 
 
 def test_loop_is_capped_and_escalated(conn, script):
@@ -67,7 +80,7 @@ def test_ungrounded_twice_is_replaced(conn, script):
 
 
 def test_model_failure_falls_back(conn, script):
-    script(("refusal", []))
+    script(("content_filter", {"role": "assistant", "content": "partial"}))
     turn = agent.run_turn(conn, "Refund ORD-1007, I changed my mind", use_llm=True)
     assert turn["mode"] == "offline" and turn["proposal"]["amount"] == "₹3,499"
 
@@ -78,7 +91,21 @@ def test_next_turn_learns_what_happened(conn, script):
     turn = agent.run_turn(conn, "refund ORD-1007", use_llm=True)
     executor.approve(conn, turn["proposal"]["id"])
     agent.run_turn(conn, "is it done?", use_llm=True)
-    assert sent[-1][-1]["role"] == "system" and "succeeded" in sent[-1][-1]["content"]
+    assert sent[-1][0]["role"] == "system" and "'succeeded'" in sent[-1][0]["content"]
+    assert all(m["role"] != "system" for m in sent[-1][1:])
+
+
+def test_bad_tool_json_is_returned_to_the_model(conn, script):
+    sent = script(use("order_lookup", raw='{"order_id": "ORD-10'), say("Could you share the order ID?"))
+    turn = agent.run_turn(conn, "refund please", use_llm=True)
+    assert turn["mode"] == "ai" and "error" in json.loads(sent[-1][-1]["content"]) and sent[-1][-1]["role"] == "tool"
+
+
+def test_web_page_instead_of_an_answer_falls_back(conn, monkeypatch):
+    create = lambda **_: "<html>not an API</html>"  # noqa: E731
+    monkeypatch.setattr(agent, "_client", SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create))))
+    turn = agent.run_turn(conn, "Refund ORD-1007, I changed my mind", use_llm=True)
+    assert turn["mode"] == "offline" and "AI_BASE_URL" in turn["trace"][0]["output"]
 
 
 def test_tools_reject_extra_or_bad_input(conn):
@@ -87,8 +114,8 @@ def test_tools_reject_extra_or_bad_input(conn):
                        ("refund_executor", {"order_id": "ORD-1001", "reason": "because"}),
                        ("order_lookup", {"order_id": "ORD-1001' OR 1=1"}), ("drop_table", {})]:
         assert box.run(name, args)[1] is True
-    assert all(s["input_schema"]["additionalProperties"] is False and
-               set(s["input_schema"]["required"]) == set(s["input_schema"]["properties"]) for s in api_schemas())
+    assert all(s["additionalProperties"] is False and set(s["required"]) == set(s["properties"])
+               for s in (tool["function"]["parameters"] for tool in api_schemas()))
 
 
 def test_customer_text_is_never_evidence(conn):

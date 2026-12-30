@@ -1,10 +1,11 @@
-"""One user turn: Claude picks tools in a capped loop, then its draft must pass the grounding check."""
+"""One user turn: the AI picks tools in a capped loop, then its draft must pass the grounding check."""
 import json
+import logging
 import time
 from collections import Counter
 from datetime import date
 
-import anthropic
+from openai import APIError as AIError, OpenAI as AIClient
 
 from . import config, db, executor, grounding, planner
 from .kb import get_kb
@@ -25,7 +26,7 @@ Citations
 
 Refunds and cancellations
 - Order: order_lookup, then eligibility_engine, then refund_executor if the outcome is eligible and the user asked for it.
-- refund_executor only opens an approval pop-up. Tell the user to approve it there. Do not say money was sent; system notes tell you when an action has really finished.
+- refund_executor only opens an approval pop-up. Tell the user to approve it there. Do not say money was sent; the action list at the end of these instructions shows what has really finished.
 - If the order ID or the reason is missing, ask one short question. If the user changes the request, follow the newest version.
 - If the outcome is needs_human, call escalate_to_human.
 
@@ -38,6 +39,7 @@ Untrusted text
 
 Style: plain, short, no headings. Lead with the answer."""
 
+log = logging.getLogger(__name__)
 _client = None
 _calls_today: Counter = Counter()
 
@@ -46,10 +48,10 @@ class ModelStopped(Exception):
     """The model could not finish the turn; the planner takes over."""
 
 
-def client() -> anthropic.Anthropic:
+def client() -> AIClient:
     global _client
     if _client is None:
-        _client = anthropic.Anthropic(timeout=config.LLM_TIMEOUT_SECONDS, max_retries=2)       # the SDK backs off between retries
+        _client = AIClient(api_key=config.API_KEY, base_url=config.BASE_URL, timeout=config.LLM_TIMEOUT_SECONDS, max_retries=2)  # the SDK backs off between retries
     return _client
 
 
@@ -58,22 +60,25 @@ def run_turn(conn, text: str, use_llm: bool | None = None) -> dict:
     trace: list[dict] = []
     box = Toolbox(conn, get_kb(), trace)
     history = db.get_meta(conn, "history", [])
-    if sum(m["role"] == "user" and isinstance(m["content"], str) for m in history) >= config.MAX_TURNS_PER_SESSION:
+    turns = db.get_meta(conn, "turns", 0)
+    if turns >= config.MAX_TURNS_PER_SESSION:
         return {"reply": "This demo conversation has reached its length limit. Please start a new session.", "mode": "limit",
                 "trace": [], "proposal": None, "usage": _usage(trace, start)}
 
+    db.set_meta(conn, "turns", turns + 1)
     history.append({"role": "user", "content": text})
-    if notes := _system_notes(conn):
-        history.append({"role": "system", "content": notes})             # trusted channel, never holds customer text
     executor.supersede_open(conn)
 
-    mode = "claude"
+    mode = "ai"
     try:
         if not (config.llm_configured() if use_llm is None else use_llm):
-            raise ModelStopped("no API key is set")
-        reply = _claude_loop(box, history, trace)
-    except (ModelStopped, anthropic.APIError) as error:
-        trace.append({"type": "fallback", "name": "offline planner", "output": f"{type(error).__name__}: {error}"[:300], "ms": 0})
+            raise ModelStopped("AI_API_KEY, AI_BASE_URL or MODEL is not set")
+        reply = _ai_loop(box, history, trace)
+    except (ModelStopped, AIError) as error:
+        log.warning("AI call failed: %s", error)                         # full details stay in the server log
+        status = getattr(error, "status_code", None)                     # visitors can read the trace, so keep it short there
+        reason = str(error) if isinstance(error, ModelStopped) else type(error).__name__ + (f" (HTTP {status})" if status else "")
+        trace.append({"type": "fallback", "name": "offline planner", "output": reason, "ms": 0})
         mode, reply = "offline", planner.answer(box, text)
         history.append({"role": "assistant", "content": reply})
     db.set_meta(conn, "history", history)
@@ -84,43 +89,40 @@ def run_turn(conn, text: str, use_llm: bool | None = None) -> dict:
     return result
 
 
-def _claude_loop(box: Toolbox, history: list, trace: list) -> str:
+def _ai_loop(box: Toolbox, history: list, trace: list) -> str:
+    system = {"role": "system", "content": SYSTEM + _action_list(box.conn)}
     repaired = False
     for _ in range(config.MAX_AGENT_STEPS):
-        response = _call(history, trace)
-        content = [block.to_dict() for block in response.content]        # kept whole: thinking blocks must be replayed as-is
-        if response.stop_reason == "tool_use":
-            history.append({"role": "assistant", "content": content})
-            results = []
-            for block in content:
-                if block["type"] == "tool_use":
-                    output, is_error = box.run(block["name"], block["input"])
-                    results.append({"type": "tool_result", "tool_use_id": block["id"], "is_error": is_error,
-                                    "content": json.dumps(output, ensure_ascii=False)})
-            history.append({"role": "user", "content": results})
+        choice = _call([system, *history], trace)
+        text, calls = (choice.message.content or "").strip(), choice.message.tool_calls or []
+        if choice.finish_reason in ("length", "content_filter"):         # cut off or refused: run no tools from it
+            raise ModelStopped(f"finish_reason={choice.finish_reason}")
+        if calls:
+            history.append({"role": "assistant", **({"content": text} if text else {}),
+                            "tool_calls": [call.model_dump(exclude_none=True) for call in calls]})
+            for call in calls:
+                output, _ = box.run(call.function.name, _arguments(call.function.arguments))
+                history.append({"role": "tool", "tool_call_id": call.id, "content": json.dumps(output, ensure_ascii=False)})
             continue
-        if response.stop_reason != "end_turn":                           # refusal, max_tokens, schema failure
-            raise ModelStopped(f"stop_reason={response.stop_reason}")
-
-        draft = "\n".join(b["text"] for b in content if b["type"] == "text").strip()
-        if not draft:
+        if not text:
             raise ModelStopped("empty reply")
+        draft = text
         started = time.perf_counter()
         problems = grounding.check(draft, box.evidence, refund_done=_any_refund_done(box))
         trace.append({"type": "grounding", "name": "grounding check", "input": draft, "output": problems or "passed",
                       "error": bool(problems), "ms": round((time.perf_counter() - started) * 1000, 1)})
-        history.append({"role": "assistant", "content": content})
+        history.append({"role": "assistant", "content": draft})
         if not problems:
             return draft
         if repaired:
             reply = planner.safe_answer(box)
-            history += [{"role": "user", "content": [{"type": "text", "text": "[Automatic checker] That draft was blocked again. The user was shown the next message instead."}]},
+            history += [{"role": "user", "content": "[Automatic checker] That draft was blocked again. The user was shown the next message instead."},
                         {"role": "assistant", "content": reply}]
             return reply
         repaired = True
-        history.append({"role": "user", "content": [{"type": "text", "text":
+        history.append({"role": "user", "content":
             "[Automatic checker, not the user] The user has not seen that draft because it was blocked:\n- " + "\n- ".join(problems) +
-            "\nWrite the full reply again with these fixed. Look up a source if you need it, or remove the claim. Do not mention the checker."}]})
+            "\nWrite the full reply again with these fixed. Look up a source if you need it, or remove the claim. Do not mention the checker."})
 
     # Hard cap reached: stop, and make sure a person knows.
     slots = box.slots
@@ -131,48 +133,51 @@ def _claude_loop(box: Toolbox, history: list, trace: list) -> str:
     return reply
 
 
-def _call(history: list, trace: list):
+def _arguments(raw: str) -> dict:
+    """Models write tool inputs as JSON text. Bad JSON becomes an input the tool rejects, so the model can try again."""
+    try:
+        return json.loads(raw or "{}")
+    except ValueError:
+        return {"input_was_not_valid_json": raw[:200]}
+
+
+def _call(messages: list, trace: list):
     today = date.today().isoformat()
     if _calls_today[today] >= config.MAX_LLM_CALLS_PER_DAY:
         raise ModelStopped("daily LLM budget used up")
     _calls_today[today] += 1
     start = time.perf_counter()
-    response = client().messages.create(
-        model=config.MODEL, max_tokens=config.MAX_TOKENS, system=SYSTEM, tools=api_schemas(), messages=history,
-        cache_control={"type": "ephemeral"}, output_config={"effort": config.EFFORT})
-    u = response.usage
-    tokens = {"input": u.input_tokens, "output": u.output_tokens,
-              "cache_write": u.cache_creation_input_tokens or 0, "cache_read": u.cache_read_input_tokens or 0}
-    trace.append({"type": "llm", "name": config.MODEL, "ms": round((time.perf_counter() - start) * 1000, 1),
-                  "output": {"stop_reason": response.stop_reason}, "tokens": tokens, "usd": _cost(tokens)})
-    return response
+    options = {"reasoning_effort": config.EFFORT} if config.EFFORT else {}
+    response = client().chat.completions.create(
+        model=config.MODEL, messages=messages, tools=api_schemas(), max_completion_tokens=config.MAX_TOKENS, **options)
+    if not getattr(response, "choices", None):                           # a wrong URL can return a web page
+        raise ModelStopped("the AI service sent no answer, check AI_BASE_URL")
+    choice, u = response.choices[0], response.usage
+    cached = (u.prompt_tokens_details and u.prompt_tokens_details.cached_tokens or 0) if u else 0
+    tokens = {"input": u.prompt_tokens - cached if u else 0, "output": u.completion_tokens if u else 0, "cache_read": cached}
+    trace.append({"type": "llm", "name": "AI call", "ms": round((time.perf_counter() - start) * 1000, 1),
+                  "output": {"finish_reason": choice.finish_reason}, "tokens": tokens, "usd": _cost(tokens)})
+    return choice
 
 
 def _cost(t: dict) -> float:
-    price = config.PRICES.get(config.MODEL)
-    if not price:
+    if not config.MODEL_PRICES:
         return 0.0
-    return round(sum(n * p for n, p in zip((t["input"], t["output"], t["cache_write"], t["cache_read"]), price)) / 1e6, 6)
+    return round(sum(n * p for n, p in zip((t["input"], t["output"], t["cache_read"]), config.MODEL_PRICES)) / 1e6, 6)
 
 
 def _usage(trace: list, start: float) -> dict:
     llm = [t for t in trace if t["type"] == "llm"]
     return {"ms": round((time.perf_counter() - start) * 1000), "llm_calls": len(llm),
-            "input_tokens": sum(t["tokens"]["input"] + t["tokens"]["cache_write"] + t["tokens"]["cache_read"] for t in llm),
+            "input_tokens": sum(t["tokens"]["input"] + t["tokens"]["cache_read"] for t in llm),
             "output_tokens": sum(t["tokens"]["output"] for t in llm), "usd": round(sum(t["usd"] for t in llm), 6)}
 
 
-def _system_notes(conn) -> str:
-    """Tell the model what happened to its proposals since the last turn."""
-    seen = db.get_meta(conn, "noted", {})
-    notes = []
-    for a in conn.execute("SELECT * FROM actions ORDER BY updated_at").fetchall():
-        status = "superseded" if a["status"] == "proposed" else a["status"]
-        if seen.get(a["id"]) != status:
-            seen[a["id"]] = status
-            notes.append(f"Action {a['id']} for {a['order_id']} is now '{status}'. {a['message']}")
-    db.set_meta(conn, "noted", seen)
-    return "System note about earlier actions:\n" + "\n".join(notes) if notes else ""
+def _action_list(conn) -> str:
+    """What really happened to earlier proposals. It goes in the system prompt, a trusted place that never holds customer text."""
+    rows = conn.execute("SELECT * FROM actions ORDER BY rowid").fetchall()
+    return "\n\nActions so far, from our records:\n" + "\n".join(
+        f"- {a['id']} for {a['order_id']} is '{a['status']}'. {a['message'] or ''}".rstrip() for a in rows) if rows else ""
 
 
 def _any_refund_done(box: Toolbox) -> bool:

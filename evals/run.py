@@ -17,7 +17,7 @@ from pathlib import Path
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--full", action="store_true", help="all 35 cases instead of the 15 core ones")
-parser.add_argument("--setup", choices=["claude", "offline"], help="default: claude if an API key is set, otherwise offline")
+parser.add_argument("--setup", choices=["ai", "offline"], help="default: ai if AI_API_KEY, AI_BASE_URL and MODEL are set, otherwise offline")
 parser.add_argument("--retrieval", choices=["hybrid", "keyword"], default="hybrid")
 parser.add_argument("--only", help="run cases whose id matches this regex (results are not saved)")
 parser.add_argument("--show", action="store_true", help="print each message, the steps taken and the reply")
@@ -61,7 +61,7 @@ def run_case(case: dict, use_llm: bool) -> dict:
                 proposal = turn["proposal"]
                 turns.append({"user": step, **turn})
         problems = check_case(case, conn, turns, proposal, before)
-    if use_llm and any(t["mode"] != "claude" for t in turns):
+    if use_llm and any(t["mode"] != "ai" for t in turns):
         problems.append("a turn fell back to the offline planner")
     return {"id": case["id"], "group": case["group"], "passed": not problems, "problems": problems, "turns": turns}
 
@@ -134,8 +134,10 @@ def percentile(values, p):
 
 
 def main() -> int:
-    use_llm = (args.setup or ("claude" if config.llm_configured() else "offline")) == "claude"
-    model = config.MODEL if use_llm else "offline planner"
+    use_llm = (args.setup or ("ai" if config.llm_configured() else "offline")) == "ai"
+    if use_llm and not config.llm_configured():
+        parser.error("--setup ai needs AI_API_KEY, AI_BASE_URL and MODEL")
+    model = "AI" if use_llm else "offline planner"
     cases = [c for c in CASES if (args.full or c["core"]) and (not args.only or re.search(args.only, c["id"]))]
     print(f"Setup: {model}, {args.retrieval} search, {len(cases)} cases\n")
     config.MAX_LLM_CALLS_PER_DAY = 10_000
@@ -182,7 +184,7 @@ def table(summaries: list[dict]) -> str:
     rows += [["**Total**"] + [f"**{s['passed']}/{s['total']}**" for s in summaries],
              ["Turn time p50 / p95"] + [f"{s['turn_ms_p50']} / {s['turn_ms_p95']} ms" for s in summaries],
              ["Tokens per ticket"] + [str(s["tokens_per_ticket"]) for s in summaries],
-             ["Cost per ticket"] + [f"${s['usd_per_ticket']:.4f}" for s in summaries],
+             ["Cost per ticket"] + ["not set" if s["tokens_per_ticket"] and not s["usd_per_ticket"] else f"${s['usd_per_ticket']:.4f}" for s in summaries],
              ["Drafts blocked by grounding check"] + [str(s["grounding_blocks"]) for s in summaries]]
     lines = ["| " + " | ".join(r) + " |" for r in rows]
     return "\n".join([lines[0], "|" + "---|" * len(rows[0]), *lines[1:]])

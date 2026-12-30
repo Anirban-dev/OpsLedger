@@ -158,8 +158,8 @@ async function send(text) {
     const turn = await api("/api/chat", { message: text });
     waiting.replaceChildren(rich(turn.reply));
     const u = turn.usage, facts = el("div", { className: "meta" });
-    facts.append(turn.mode === "claude" ? "Claude" : turn.mode === "offline" ? "Offline planner (no LLM)" : "Limit reached", el("span", { textContent: `${(u.ms / 1000).toFixed(1)} s` }));
-    if (u.llm_calls) facts.append(el("span", { textContent: `${u.input_tokens + u.output_tokens} tokens, $${u.usd.toFixed(4)}` }));
+    facts.append(turn.mode === "ai" ? "AI" : turn.mode === "offline" ? "Offline planner (no LLM)" : "Limit reached", el("span", { textContent: `${(u.ms / 1000).toFixed(1)} s` }));
+    if (u.llm_calls) facts.append(el("span", { textContent: `${u.input_tokens + u.output_tokens} tokens${u.usd ? `, $${u.usd.toFixed(4)}` : ""}` }));
     facts.append(el("button", { type: "button", textContent: "View trace", onclick: () => show("Trace") }));
     $("log").append(facts);
     trace.unshift({ title: text, usage: u, steps: turn.trace });
@@ -204,7 +204,7 @@ async function refresh() {
   changed = new Set(seen ? rows.filter(([id, print]) => seen.get(id) !== print).map(([id]) => id) : []);
   seen = new Map(rows);
   $("chaos").checked = state.chaos;
-  $("facts").textContent = `${state.mode === "claude" ? state.model : "Offline planner: no LLM key on this server"}. Demo date ${state.today}. This sandbox is only yours.`;
+  $("facts").textContent = `${state.mode === "ai" ? "AI agent" : "Offline planner: no AI service set up on this server"}. Demo date ${state.today}. This sandbox is only yours.`;
   render();
 }
 
@@ -231,7 +231,7 @@ const views = {
 function step(s) {
   const kind = { llm: "LLM", tool: "Tool", grounding: "Check", fallback: "Fallback", backend: "Backend" }[s.type];
   const body = el("div");
-  const cost = s.tokens ? `, ${s.tokens.input + s.tokens.cache_read + s.tokens.cache_write} in / ${s.tokens.output} out, $${s.usd.toFixed(4)}` : "";
+  const cost = s.tokens ? `, ${s.tokens.input + s.tokens.cache_read} in / ${s.tokens.output} out${s.usd ? `, $${s.usd.toFixed(4)}` : ""}` : "";
   if (s.name === "search_policy" && s.output.sections) {
     body.append(el("pre", { textContent: `query: ${s.input.query}\nmatch: ${s.output.match}` }));
     body.append(el("table", {}, el("thead", {}, el("tr", {}, ...["Section", "Heading", "BM25", "Cosine", "RRF", "Coverage"].map(h => el("th", { textContent: h })))),

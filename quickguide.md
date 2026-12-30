@@ -6,14 +6,38 @@ Run OpsLedger, try it in five minutes, and find your way around the code. For th
 
 You need [uv](https://docs.astral.sh/uv/). It installs Python 3.13 and the packages for you.
 
+**First, create your settings file:**
+
 ```bash
-cp .env.example .env        # then add your ANTHROPIC_API_KEY
-uv run --env-file .env uvicorn app.main:app --port 8000
+cp .env.example .env
 ```
 
-Open <http://localhost:8000>. The first start downloads a 30 MB search model.
+**Then open `.env` and fill in the AI settings.** Any provider with an OpenAI-compatible API works.
 
-No API key? Leave it empty. The app still works, but simple keyword matching replaces the LLM. The top bar shows which one is running.
+| Setting | What to put there |
+|---|---|
+| `AI_API_KEY` | Your key from the provider |
+| `AI_BASE_URL` | The provider's OpenAI-compatible URL, which usually ends in `/v1` |
+| `MODEL` | The model ID. It must support tool calling. |
+| `MODEL_PRICES` | Optional. USD per 1M tokens as `input,output,cached input`, for the cost display. |
+| `EFFORT` | Optional. `low`, `medium` or `high`, if the model supports it. |
+
+**Start the app:**
+
+```bash
+uv run uvicorn app.main:app --port 8000
+```
+
+Open <http://localhost:8000>. `.env` is loaded automatically, and the first start downloads a 30 MB search model.
+
+No API key? Skip the AI settings. The app still works, but simple keyword matching replaces the LLM. The top bar shows which one is running.
+
+**Prefer Docker?** The image never contains your `.env`, so pass it in:
+
+```bash
+docker build -t opsledger .
+docker run --rm --env-file .env -p 7860:7860 opsledger     # then open http://localhost:7860
+```
 
 ## 2. Try it
 
@@ -36,11 +60,11 @@ On the right, **Orders** and **Refunds** update after each action, and **Trace**
 
 ```bash
 uv run pytest                                          # unit tests
-uv run --env-file .env python -m evals.run             # 15 core evals
-uv run --env-file .env python -m evals.run --full      # all 35
+uv run python -m evals.run                             # 15 core evals
+uv run python -m evals.run --full                      # all 35
 ```
 
-With an API key set, the evals call the LLM and cost money. Add `--setup offline` to run them free, without it.
+With the AI settings filled in, the evals call the LLM and cost money. Add `--setup offline` to run them free, without it.
 
 ## 4. How a refund works
 
@@ -60,7 +84,8 @@ With an API key set, the evals call the LLM and cost money. Add `--setup offline
 | What the agent is told | `SYSTEM` in `app/agent.py` |
 | A tool | `app/tools.py`: add a typed class, a `_name` method and an entry in `TOOLS` |
 | Which orders fail in Chaos Mode | `FAULTS` in `app/gateway.py` |
-| Model, retries, step limit | `app/config.py`, or `.env` for the model |
+| AI provider or model | `AI_API_KEY`, `AI_BASE_URL`, `MODEL` and `MODEL_PRICES` in `.env`, nowhere else |
+| Retries, step limit | `app/config.py` |
 | An eval case | `evals/cases.py` |
 
 Restart the app after any change.
@@ -69,7 +94,7 @@ Restart the app after any change.
 
 | Problem | Fix |
 |---|---|
-| Top bar says "Offline planner" | The key is missing. Check `.env` and that you passed `--env-file .env`. |
-| Replies say "Offline planner" but the top bar names a model | The API call failed. Open **Trace** and read the **Fallback** step. |
+| Top bar says "Offline planner" | `AI_API_KEY`, `AI_BASE_URL` or `MODEL` is missing in `.env`. Fill it in and restart. |
+| Replies say "Offline planner" but the top bar says "AI agent" | The API call failed. The **Fallback** step in **Trace** shows the error type, and the server log has the details. |
 | "This sandbox has expired" | Click **Reset demo**. |
 | Port already in use | Pick another, for example `--port 8001`. |

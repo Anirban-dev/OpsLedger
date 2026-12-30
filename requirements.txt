@@ -4,13 +4,11 @@ annotated-doc==0.0.7
     # via fastapi
 annotated-types==0.9.0
     # via pydantic
-anthropic==2.25.0
-    # via opsledger
 anyio==4.17.0
     # via
-    #   anthropic
     #   fastapi
     #   httpx2
+    #   openai
     #   starlette
 click==8.5.1
     # via
@@ -18,8 +16,6 @@ click==8.5.1
     #   uvicorn
 colorama==0.4.6 ; sys_platform == 'win32'
     # via tqdm
-docstring-parser==0.18.0
-    # via anthropic
 fastapi==0.170.6
     # via opsledger
 filelock==4.7.0
@@ -36,8 +32,8 @@ httpcore2==2.18.4 ; sys_platform != 'emscripten'
     # via httpx2
 httpx2==2.18.4
     # via
-    #   anthropic
     #   huggingface-hub
+    #   openai
 httpx2-jsfetch==1.0 ; sys_platform == 'emscripten'
     # via httpx2
 huggingface-hub==2.8.0
@@ -51,7 +47,7 @@ idna==3.22
 jinja2==3.1.6
     # via model2vec
 jiter==0.21.0
-    # via anthropic
+    # via openai
 markupsafe==3.0.4
     # via jinja2
 model2vec==0.13.0
@@ -63,19 +59,21 @@ numpy==2.6.0
     #   model2vec
     #   model2vec-rs
     #   opsledger
+openai==3.76.1
+    # via opsledger
 opentelemetry-api==1.46.2
-    # via
-    #   anthropic
-    #   fastapi
+    # via fastapi
 packaging==26.4
     # via huggingface-hub
 pydantic==2.14.4
     # via
-    #   anthropic
     #   fastapi
+    #   openai
     #   opsledger
 pydantic-core==2.50.5
     # via pydantic
+python-dotenv==1.2.5
+    # via opsledger
 pyyaml==6.0.5
     # via
     #   huggingface-hub
@@ -83,7 +81,7 @@ pyyaml==6.0.5
 safetensors==0.8.0
     # via model2vec
 sniffio==1.3.1
-    # via anthropic
+    # via openai
 starlette==1.11.2
     # via fastapi
 tokenizers==0.23.3
@@ -94,15 +92,14 @@ tqdm==4.70.2
     #   model2vec
 truststore==0.10.5 ; sys_platform != 'emscripten'
     # via
-    #   anthropic
     #   httpcore2
     #   httpx2
 typing-extensions==4.16.0
     # via
-    #   anthropic
     #   anyio
     #   fastapi
     #   huggingface-hub
+    #   openai
     #   opentelemetry-api
     #   pydantic
     #   pydantic-core

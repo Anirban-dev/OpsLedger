@@ -43,7 +43,7 @@ def page():
 
 @app.get("/health")
 def health():
-    return {"ok": True, "mode": "claude" if config.llm_configured() else "offline", "retrieval": config.RETRIEVAL}
+    return {"ok": True, "mode": "ai" if config.llm_configured() else "offline", "retrieval": config.RETRIEVAL}
 
 
 @app.get("/api/policies")
@@ -70,7 +70,7 @@ def state(x_session: str = Header()):
         return {"orders": orders, "refunds": refunds, "actions": actions,
                 "escalations": [dict(r) for r in conn.execute("SELECT * FROM escalations ORDER BY rowid DESC")],
                 "chaos": db.get_meta(conn, "chaos", False), "chaos_orders": FAULTS, "today": config.TODAY.isoformat(),
-                "mode": "claude" if config.llm_configured() else "offline", "model": config.MODEL}
+                "mode": "ai" if config.llm_configured() else "offline"}
 
 
 @app.post("/api/chat")

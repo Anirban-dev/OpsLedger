@@ -5,9 +5,13 @@ services:
     plan: free
     healthCheckPath: /health
     envVars:
-      - key: ANTHROPIC_API_KEY
+      - key: AI_API_KEY
         sync: false        # typed into the Render dashboard, never stored here
+      - key: AI_BASE_URL
+        sync: false        # also typed into the dashboard, like the model ID
       - key: MODEL
-        value: claude-opus-5-6
+        sync: false
+      - key: MODEL_PRICES
+        sync: false        # optional, see .env.example
       - key: MAX_LLM_CALLS_PER_DAY
         value: "500"
