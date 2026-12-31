@@ -22,6 +22,7 @@ parser.add_argument("--retrieval", choices=["hybrid", "keyword"], default="hybri
 parser.add_argument("--only", help="run cases whose id matches this regex (results are not saved)")
 parser.add_argument("--show", action="store_true", help="print each message, the steps taken and the reply")
 parser.add_argument("--workers", type=int, help="cases run at the same time; default 5 with an LLM, 1 offline so timings stay clean")
+parser.add_argument("--rpm", type=int, help="at most this many AI calls per minute, for keys with a low rate limit")
 parser.add_argument("--readme", action="store_true", help="write the result tables into README.md")
 args = parser.parse_args()
 
@@ -128,6 +129,19 @@ def check_case(case, conn, turns, proposal, before) -> list[str]:
     return bad
 
 
+def slow_down(rpm: int) -> None:
+    """Space out AI calls so a free-tier limit doesn't turn every case into a fallback. The wait is not part of the
+    time per AI call, but it does count in the turn time."""
+    lock, real_call, last = threading.Lock(), agent._call, [0.0]
+
+    def paced(*call_args):
+        with lock:
+            time.sleep(max(0.0, last[0] + 60 / rpm - time.monotonic()))
+            last[0] = time.monotonic()
+        return real_call(*call_args)
+    agent._call = paced
+
+
 def percentile(values, p):
     values = sorted(values)
     return values[min(len(values) - 1, round(p / 100 * (len(values) - 1)))] if values else 0
@@ -143,6 +157,8 @@ def main() -> int:
     config.MAX_LLM_CALLS_PER_DAY = 10_000
     get_kb()                                             # load once, before any thread needs it
     results = []
+    if args.rpm:
+        slow_down(args.rpm)
     pool = ThreadPoolExecutor(args.workers or (5 if use_llm else 1))
     for case, result in zip(cases, pool.map(lambda c: run_case(c, use_llm), cases)):
         results.append(result)
