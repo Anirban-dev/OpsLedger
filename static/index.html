@@ -4,24 +4,259 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpsLedger</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%23185c4d'/><path d='M4 5h8M4 8h8M4 11h5' stroke='white' stroke-width='1.5'/></svg>">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='4' fill='%23B42318'/><path d='M4 5h8M4 8h8M4 11h5' stroke='white' stroke-width='1.6' stroke-linecap='round'/></svg>">
 <style>
-:root { --bg:#f3f5f4; --panel:#fff; --ink:#17211e; --muted:#5c6b66; --line:#d9e0dd; --accent:#185c4d; --on-accent:#fff; --tint:#e4efeb; --warn:#8a4b00; --warn-bg:#fff1dc; --bad:#a3261c; --bad-bg:#fdeae7; }
-@media (prefers-color-scheme: dark) { :root { --bg:#111715; --panel:#19211e; --ink:#e6edea; --muted:#9aaba5; --line:#2d3935; --accent:#6cc5ae; --on-accent:#0d1a16; --tint:#20342e; --warn:#f0b869; --warn-bg:#3a2b14; --bad:#ff9a8f; --bad-bg:#401f1b; } }
+:root {
+  --red:#B42318;
+  --red-dark:#8E1B13;
+  --red-glow:rgb(180 35 24 / .36);
+  --charcoal:#252525;
+  --charcoal-deep:#181818;
+  --charcoal-mid:#2F2F2F;
+  --white:#FFFFFF;
+
+  --bg:#F4F4F5;
+  --panel:#FFFFFF;
+  --ink:#252525;
+  --muted:#5F5F63;
+  --line:#E2E2E5;
+  --accent:#B42318;
+  --on-accent:#FFFFFF;
+  --tint:#FDF2F1;
+  --warn:#8A4B00;
+  --warn-bg:#FFF1DC;
+  --bad:#B42318;
+  --bad-bg:#FDEAE7;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg:#161616;
+    --panel:#252525;
+    --ink:#FFFFFF;
+    --muted:#B0B0B5;
+    --line:#38383C;
+    --accent:#B42318;
+    --on-accent:#FFFFFF;
+    --tint:#34201E;
+    --warn:#F0B869;
+    --warn-bg:#3A2B14;
+    --bad:#FF9A8F;
+    --bad-bg:#401F1B;
+  }
+}
 * { box-sizing:border-box; }
 [hidden] { display:none !important; }
-body { margin:0; height:100dvh; display:grid; grid-template-rows:auto 1fr; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui, sans-serif; }
+body { margin:0; height:100dvh; display:grid; grid-template-rows:auto 1fr; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui, -apple-system, sans-serif; overflow:hidden; }
 button, input { font:inherit; color:inherit; }
-button { cursor:pointer; border:1px solid var(--line); background:var(--panel); border-radius:6px; padding:6px 12px; }
+button { cursor:pointer; border:1px solid var(--line); background:var(--panel); border-radius:6px; padding:6px 12px; transition:border-color .15s ease, background-color .15s ease; }
 button:hover { border-color:var(--accent); }
 button:disabled { opacity:.5; cursor:default; }
 button.primary { background:var(--accent); border-color:var(--accent); color:var(--on-accent); font-weight:600; }
+button.primary:hover { background:var(--red-dark); border-color:var(--red-dark); }
 :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-header { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; padding:10px 16px; background:var(--panel); border-bottom:1px solid var(--line); }
-header h1 { font-size:17px; margin:0; }
-header .facts { color:var(--muted); font-size:13px; flex:1; min-width:200px; }
-.toggle { display:flex; align-items:center; gap:8px; padding:5px 12px; border:1px solid var(--line); border-radius:6px; cursor:pointer; font-weight:600; }
-.toggle:has(:checked) { background:var(--warn-bg); color:var(--warn); border-color:currentColor; }
+
+/* Contrasting Deep Charcoal + Red Hero Header with Cursor-Reactive 3D Object */
+header.ops-stage {
+  position:relative;
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:12px 20px;
+  padding:14px 20px;
+  background:
+    linear-gradient(120deg, var(--charcoal-deep) 0%, var(--charcoal-deep) 44%, var(--charcoal) 44%, var(--charcoal) 82%, var(--red-dark) 82%, #6E140E 100%);
+  color:var(--white);
+  border-bottom:2px solid var(--red);
+  overflow:hidden;
+  isolation:isolate;
+}
+header.ops-stage::before {
+  content:"";
+  position:absolute;
+  inset:0;
+  background:
+    radial-gradient(480px 140px at 14% 50%, rgb(180 35 24 / .28), transparent 70%),
+    linear-gradient(180deg, rgb(255 255 255 / .05), transparent 55%);
+  pointer-events:none;
+  z-index:-1;
+}
+header .brand {
+  display:flex;
+  align-items:center;
+  gap:16px;
+  min-width:0;
+}
+.orb-scene {
+  position:relative;
+  width:72px;
+  height:72px;
+  flex:0 0 72px;
+  perspective:900px;
+  display:grid;
+  place-items:center;
+  --rx: 8deg;
+  --ry: -12deg;
+  --tx: 0px;
+  --ty: 0px;
+  --scale: 1;
+  --gx: 32%;
+  --gy: 26%;
+  --angle: 132deg;
+  --sx: 0px;
+  --sy: 14px;
+  --ss: 1;
+  --sheen: 0.72;
+}
+.orb-shadow {
+  position:absolute;
+  width:56px;
+  height:14px;
+  bottom:4px;
+  border-radius:50%;
+  background:radial-gradient(closest-side, rgb(0 0 0 / .62), rgb(0 0 0 / 0));
+  transform:translate3d(var(--sx), var(--sy), 0) scaleX(var(--ss));
+  will-change:transform;
+  pointer-events:none;
+}
+.orb-object {
+  position:relative;
+  width:60px;
+  height:60px;
+  border-radius:17px;
+  transform-style:preserve-3d;
+  transform:translate3d(var(--tx), var(--ty), 0) rotateX(var(--rx)) rotateY(var(--ry)) scale(var(--scale));
+  will-change:transform;
+  user-select:none;
+  -webkit-user-select:none;
+}
+.orb-plate {
+  position:absolute;
+  inset:0;
+  border-radius:17px;
+  pointer-events:none;
+}
+/* Extruded metallic rear bevel for physical thickness */
+.orb-back {
+  transform:translateZ(-8px);
+  background:linear-gradient(155deg, #101010 0%, #252525 50%, #5B110B 100%);
+  border:1px solid rgb(255 255 255 / .1);
+}
+.orb-mid {
+  transform:translateZ(-4px);
+  background:linear-gradient(145deg, #2D2D30 0%, #19191B 58%, #7F1911 100%);
+  border:1px solid rgb(255 255 255 / .14);
+}
+/* Primary glass-metallic rounded-square face */
+.orb-face {
+  transform:translateZ(0);
+  background:
+    radial-gradient(circle at var(--gx) var(--gy), rgb(255 255 255 / .36) 0%, rgb(255 255 255 / .08) 32%, transparent 62%),
+    linear-gradient(var(--angle), #3B3B3F 0%, #252525 46%, #161618 78%, #5D130D 100%);
+  border:1px solid rgb(255 255 255 / .28);
+  box-shadow:
+    inset 0 1px 1px rgb(255 255 255 / .42),
+    inset 0 -2px 6px rgb(0 0 0 / .45),
+    0 10px 22px -6px rgb(0 0 0 / .65);
+  display:grid;
+  place-items:center;
+  overflow:hidden;
+}
+/* Dynamic specular sweep across the curved glass edge */
+.orb-face::after {
+  content:"";
+  position:absolute;
+  inset:-20%;
+  background:linear-gradient(var(--angle), transparent 34%, rgb(255 255 255 / .24) 48%, rgb(255 255 255 / .04) 55%, transparent 66%);
+  opacity:var(--sheen);
+  transform:translate3d(calc(var(--tx) * 1.4), calc(var(--ty) * 1.4), 0);
+  will-change:transform, opacity;
+  pointer-events:none;
+}
+/* Floating inner red-and-white ledger glyph */
+.orb-core {
+  position:relative;
+  width:34px;
+  height:34px;
+  border-radius:10px;
+  transform:translateZ(10px);
+  background:linear-gradient(145deg, #D92D20 0%, var(--red) 62%, #7A1710 100%);
+  border:1px solid rgb(255 255 255 / .32);
+  box-shadow:
+    inset 0 1px 1px rgb(255 255 255 / .4),
+    0 6px 12px rgb(0 0 0 / .42);
+  display:grid;
+  place-items:center;
+  pointer-events:none;
+}
+.orb-core svg {
+  width:20px;
+  height:20px;
+  display:block;
+}
+.orb-rim {
+  transform:translateZ(14px);
+  border-radius:17px;
+  border:1px solid rgb(255 255 255 / .12);
+  background:radial-gradient(circle at var(--gx) var(--gy), rgb(255 255 255 / .22), transparent 52%);
+  pointer-events:none;
+}
+
+header .brand-text {
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+  min-width:0;
+}
+header h1 {
+  font-size:19px;
+  line-height:1.15;
+  letter-spacing:-0.015em;
+  margin:0;
+  color:var(--white);
+}
+header .facts {
+  color:#D4D4D8;
+  font-size:13px;
+  min-width:200px;
+  max-width:560px;
+}
+header .controls {
+  margin-left:auto;
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px;
+}
+header button {
+  background:rgb(255 255 255 / .1);
+  border-color:rgb(255 255 255 / .26);
+  color:var(--white);
+}
+header button:hover {
+  background:rgb(255 255 255 / .18);
+  border-color:var(--white);
+}
+.toggle {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  padding:5px 12px;
+  border:1px solid rgb(255 255 255 / .26);
+  background:rgb(255 255 255 / .08);
+  color:var(--white);
+  border-radius:6px;
+  cursor:pointer;
+  font-weight:600;
+}
+.toggle:has(:checked) {
+  background:var(--red);
+  color:var(--white);
+  border-color:var(--white);
+}
+header :focus-visible {
+  outline-color:var(--white);
+}
+
 main { display:grid; grid-template-columns:minmax(380px, 5fr) 6fr; min-height:0; }
 section { min-width:0; min-height:0; display:flex; flex-direction:column; }
 #chat { border-right:1px solid var(--line); background:var(--panel); }
@@ -32,7 +267,7 @@ section { min-width:0; min-height:0; display:flex; flex-direction:column; }
 .msg p { margin:0 0 8px; } .msg ul { margin:0 0 8px; padding-left:18px; } .msg > :last-child { margin-bottom:0; }
 .user { align-self:flex-end; background:var(--accent); color:var(--on-accent); }
 .agent { align-self:flex-start; background:var(--bg); }
-.agent.succeeded { background:var(--tint); }
+.agent.succeeded { background:var(--tint); border:1px solid rgb(180 35 24 / .18); }
 .agent.compensated, .agent.superseded { background:var(--warn-bg); }
 .agent.escalated, .agent.error { background:var(--bad-bg); }
 .meta { font-size:12px; color:var(--muted); display:flex; flex-wrap:wrap; gap:4px 12px; align-self:flex-start; margin-top:-8px; padding-left:14px; }
@@ -41,7 +276,7 @@ section { min-width:0; min-height:0; display:flex; flex-direction:column; }
 .cite { border:0; background:var(--tint); color:var(--accent); border-radius:4px; padding:0 5px; font-size:12px; font-weight:600; white-space:nowrap; }
 form { display:flex; gap:8px; padding:12px 16px; border-top:1px solid var(--line); }
 form input { flex:1; min-width:0; padding:9px 12px; border:1px solid var(--line); border-radius:6px; background:var(--bg); }
-[role=tablist] { display:flex; gap:4px; padding:10px 16px 0; border-bottom:1px solid var(--line); overflow-x:auto; }
+[role=tablist] { display:flex; gap:4px; padding:10px 16px 0; border-bottom:1px solid var(--line); overflow-x:auto; background:var(--panel); }
 [role=tab] { border:0; background:none; border-radius:0; border-bottom:3px solid transparent; padding:6px 10px; color:var(--muted); white-space:nowrap; }
 [role=tab][aria-selected=true] { color:var(--ink); border-color:var(--accent); font-weight:600; }
 [role=tabpanel] { flex:1; overflow:auto; padding:16px; }
@@ -51,7 +286,6 @@ th, td { text-align:left; padding:6px 10px; border-bottom:1px solid var(--line);
 th { color:var(--muted); font-weight:600; position:sticky; top:-16px; background:var(--panel); }
 .num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; } .id { white-space:nowrap; font-variant-numeric:tabular-nums; }
 tr.changed { animation:flash 3s ease-out; } @keyframes flash { from { background:var(--tint); } }
-@media (prefers-reduced-motion: reduce) { tr.changed { animation:none; background:var(--tint); } }
 .empty { color:var(--muted); }
 details { background:var(--panel); border:1px solid var(--line); border-radius:6px; margin-bottom:6px; }
 summary { padding:7px 12px; cursor:pointer; display:flex; gap:10px; align-items:baseline; }
@@ -61,18 +295,60 @@ pre { margin:4px 0 8px; padding:8px 10px; background:var(--bg); border-radius:4p
 .policy { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:10px 14px; margin-bottom:6px; } .policy p { margin:4px 0 0; }
 .policy.target { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
 dialog { width:min(520px, calc(100vw - 32px)); border:1px solid var(--line); border-radius:10px; padding:22px; background:var(--panel); color:var(--ink); }
-dialog::backdrop { background:rgb(0 0 0 / .5); }
-dialog h2 { font-size:18px; } dialog .amount { font-size:32px; font-weight:700; margin:4px 0 12px; font-variant-numeric:tabular-nums; }
+dialog::backdrop { background:rgb(0 0 0 / .55); }
+dialog h2 { font-size:18px; } dialog .amount { font-size:32px; font-weight:700; margin:4px 0 12px; font-variant-numeric:tabular-nums; color:var(--accent); }
 dialog .buttons { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; } dialog .key { font-size:12px; color:var(--muted); }
-@media (max-width: 860px) { body { height:auto; } main { grid-template-columns:1fr; } #chat { border-right:0; height:78dvh; } [role=tabpanel] { min-height:60dvh; } }
+
+@media (max-width: 860px) {
+  body { height:auto; overflow:auto; }
+  header.ops-stage {
+    background:linear-gradient(135deg, var(--charcoal-deep) 0%, var(--charcoal) 68%, var(--red-dark) 100%);
+  }
+  header .controls { margin-left:0; }
+  main { grid-template-columns:1fr; }
+  #chat { border-right:0; height:78dvh; }
+  [role=tabpanel] { min-height:60dvh; }
+}
+@media (max-width: 639px) {
+  .orb-scene { width:58px; height:58px; flex:0 0 58px; }
+  .orb-object { width:48px; height:48px; border-radius:14px; }
+  .orb-plate, .orb-rim { border-radius:14px; }
+  .orb-core { width:28px; height:28px; border-radius:8px; }
+  .orb-core svg { width:16px; height:16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  tr.changed { animation:none; background:var(--tint); }
+  .orb-object, .orb-shadow, .orb-face::after { will-change:auto; }
+}
 </style>
 </head>
 <body>
-<header>
-  <h1>OpsLedger</h1>
-  <div class="facts" id="facts">Starting your private sandbox…</div>
-  <label class="toggle" title="ORD-5030: refund returns 503 twice. ORD-5040: shipment cancels, then the refund times out."><input type="checkbox" id="chaos"> Chaos Mode</label>
-  <button id="reset">Reset demo</button>
+<header class="ops-stage">
+  <div class="brand">
+    <div class="orb-scene" id="orb-scene" aria-hidden="true">
+      <div class="orb-shadow"></div>
+      <div class="orb-object" id="orb-object">
+        <div class="orb-plate orb-back"></div>
+        <div class="orb-plate orb-mid"></div>
+        <div class="orb-plate orb-face">
+          <div class="orb-core">
+            <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round">
+              <path d="M5 7h14M5 12h14M5 17h9"/>
+            </svg>
+          </div>
+        </div>
+        <div class="orb-plate orb-rim"></div>
+      </div>
+    </div>
+    <div class="brand-text">
+      <h1>OpsLedger</h1>
+      <div class="facts" id="facts">Starting your private sandbox…</div>
+    </div>
+  </div>
+  <div class="controls">
+    <label class="toggle" title="ORD-5030: refund returns 503 twice. ORD-5040: shipment cancels, then the refund times out."><input type="checkbox" id="chaos"> Chaos Mode</label>
+    <button id="reset">Reset demo</button>
+  </div>
 </header>
 <main>
   <section id="chat" aria-label="Chat">
@@ -267,6 +543,155 @@ $("reset").onclick = () => { if (!busy) start(); };
 $("approve").onclick = () => decide("approve");
 $("decline").onclick = () => decide("decline");
 $("dialog").oncancel = event => { event.preventDefault(); if (!$("decline").disabled) decide("decline"); };
+
+/* Cursor-reactive 3D OpsLedger object (zero layout reads in pointermove, rAF with idle sleep) */
+(() => {
+  const scene = $("orb-scene");
+  if (!scene) return;
+
+  const REST = { rx: 8, ry: -12, tx: 0, ty: 0, scale: 1, gx: 32, gy: 26, angle: 132, sx: 0, sy: 14, ss: 1, sheen: 0.72 };
+  const cur = { ...REST };
+  const tgt = { ...REST };
+
+  const reducedMQ = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const fineMQ = window.matchMedia("(pointer: fine)");
+
+  let mode = "full"; // "full" | "reduced" | "off"
+  let cx = 0, cy = 0, vw = 1280, vh = 800;
+  let rafId = 0, measureRaf = 0, lastTs = 0;
+
+  function applyVars(s) {
+    const st = scene.style;
+    st.setProperty("--rx", `${s.rx.toFixed(2)}deg`);
+    st.setProperty("--ry", `${s.ry.toFixed(2)}deg`);
+    st.setProperty("--tx", `${s.tx.toFixed(2)}px`);
+    st.setProperty("--ty", `${s.ty.toFixed(2)}px`);
+    st.setProperty("--scale", s.scale.toFixed(3));
+    st.setProperty("--gx", `${s.gx.toFixed(1)}%`);
+    st.setProperty("--gy", `${s.gy.toFixed(1)}%`);
+    st.setProperty("--angle", `${s.angle.toFixed(1)}deg`);
+    st.setProperty("--sx", `${s.sx.toFixed(2)}px`);
+    st.setProperty("--sy", `${s.sy.toFixed(2)}px`);
+    st.setProperty("--ss", s.ss.toFixed(3));
+    st.setProperty("--sheen", s.sheen.toFixed(2));
+  }
+
+  function updateMode() {
+    vw = window.innerWidth || 1280;
+    vh = window.innerHeight || 800;
+    if (reducedMQ.matches || vw < 640) mode = "off";
+    else if (vw < 900 || !fineMQ.matches) mode = "reduced";
+    else mode = "full";
+    if (mode === "off") resetTarget();
+  }
+
+  function measure() {
+    measureRaf = 0;
+    updateMode();
+    const r = scene.getBoundingClientRect();
+    cx = r.left + r.width * 0.5;
+    cy = r.top + r.height * 0.5;
+  }
+
+  function scheduleMeasure() {
+    if (!measureRaf) measureRaf = requestAnimationFrame(measure);
+  }
+
+  function setTargetFromPointer(px, py) {
+    if (mode === "off") return;
+    const dx = px - cx;
+    const dy = py - cy;
+    const dist = Math.hypot(dx, dy);
+    const maxRef = Math.max(vw, vh) * 0.65;
+    const normDist = Math.min(dist / maxRef, 1);
+    const prox = 1 - Math.min(dist / 520, 1); // 1 near object, 0 far away
+    const nx = Math.max(-1, Math.min(1, dx / Math.max(260, vw * 0.35)));
+    const ny = Math.max(-1, Math.min(1, dy / Math.max(220, vh * 0.35)));
+    const strength = mode === "reduced" ? 0.45 : 1;
+
+    tgt.ry = (REST.ry * 0.25) + nx * 24 * strength;
+    tgt.rx = (REST.rx * 0.25) - ny * 22 * strength;
+    tgt.tx = nx * (6 + 4 * prox) * strength;
+    tgt.ty = ny * (5 + 3.5 * prox) * strength;
+    tgt.scale = Math.max(0.98, Math.min(1.12, 0.985 + prox * 0.135 * strength));
+    tgt.gx = Math.max(8, Math.min(92, 50 + nx * 38));
+    tgt.gy = Math.max(8, Math.min(92, 50 + ny * 38));
+    tgt.angle = (Math.atan2(dy, dx) * 180 / Math.PI) + 90;
+    tgt.sx = -nx * 7 * strength;
+    tgt.sy = 14 - ny * 3 * strength + prox * 2;
+    tgt.ss = 1.04 - prox * 0.14;
+    tgt.sheen = 0.42 + (1 - normDist * 0.65) * 0.52;
+    kick();
+  }
+
+  function resetTarget() {
+    Object.assign(tgt, REST);
+    kick();
+  }
+
+  function tick(ts) {
+    rafId = 0;
+    const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 1 / 60;
+    lastTs = ts;
+    const k = 1 - Math.exp(-9.5 * dt);
+    let moving = false;
+
+    for (const key in cur) {
+      const diff = tgt[key] - cur[key];
+      const eps = key === "scale" || key === "ss" || key === "sheen" ? 0.0015 : 0.03;
+      if (Math.abs(diff) > eps) {
+        cur[key] += diff * k;
+        moving = true;
+      } else {
+        cur[key] = tgt[key];
+      }
+    }
+
+    applyVars(cur);
+    if (moving) rafId = requestAnimationFrame(tick);
+    else lastTs = 0;
+  }
+
+  function kick() {
+    if (!rafId) rafId = requestAnimationFrame(tick);
+  }
+
+  const onPointerMove = e => {
+    if (mode === "off") return;
+    if (e.pointerType === "touch" && mode !== "reduced") return;
+    setTargetFromPointer(e.clientX, e.clientY);
+  };
+  const onLeave = () => resetTarget();
+  const onResize = () => scheduleMeasure();
+  const onScroll = () => scheduleMeasure();
+  const onMQChange = () => { scheduleMeasure(); kick(); };
+
+  window.addEventListener("pointermove", onPointerMove, { passive: true });
+  document.addEventListener("pointerleave", onLeave, { passive: true });
+  window.addEventListener("pointercancel", onLeave, { passive: true });
+  window.addEventListener("blur", onLeave, { passive: true });
+  window.addEventListener("resize", onResize, { passive: true });
+  window.addEventListener("scroll", onScroll, { passive: true });
+  reducedMQ.addEventListener?.("change", onMQChange);
+  fineMQ.addEventListener?.("change", onMQChange);
+
+  window.addEventListener("pagehide", () => {
+    if (rafId) cancelAnimationFrame(rafId);
+    if (measureRaf) cancelAnimationFrame(measureRaf);
+    window.removeEventListener("pointermove", onPointerMove);
+    document.removeEventListener("pointerleave", onLeave);
+    window.removeEventListener("pointercancel", onLeave);
+    window.removeEventListener("blur", onLeave);
+    window.removeEventListener("resize", onResize);
+    window.removeEventListener("scroll", onScroll);
+    reducedMQ.removeEventListener?.("change", onMQChange);
+    fineMQ.removeEventListener?.("change", onMQChange);
+  }, { once: true });
+
+  measure();
+  applyVars(REST);
+})();
+
 start();
 </script>
 </body>
